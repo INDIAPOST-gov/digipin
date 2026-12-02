@@ -27,8 +27,40 @@ servers:
 tags:
   - name: DIGIPIN
     description: DIGIPIN Encoding and Decoding Services
+  - name: Health
+    description: Service liveness and readiness probes
 
 paths:
+
+  /health:
+    get:
+      tags:
+        - Health
+      servers:
+        - url: /
+      summary: Liveness probe
+      responses:
+        '200':
+          description: Service is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ready:
+    get:
+      tags:
+        - Health
+      servers:
+        - url: /
+      summary: Readiness probe
+      responses:
+        '200':
+          description: Service is ready to handle traffic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
 
   /digipin/encode:
 
@@ -291,3 +323,38 @@ components:
         longitude:
           type: string
           example: "80.270956"
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+        - code
+      properties:
+        error:
+          type: string
+          example: "Latitude out of range"
+        code:
+          type: string
+          example: "LATITUDE_OUT_OF_RANGE"
+        requestId:
+          type: string
+          example: "550e8400-e29b-41d4-a716-446655440000"
+
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: "ok"
+        service:
+          type: string
+          example: "digipin-api"
+        version:
+          type: string
+          example: "2.0.0"
+        uptimeSeconds:
+          type: integer
+          example: 42
+        timestamp:
+          type: string
+          format: date-time
