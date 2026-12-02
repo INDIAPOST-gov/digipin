@@ -1,37 +1,54 @@
 const express = require('express');
-const cors = require('cors');
-const morgan = require('morgan');
+const { loadConfig } = require('./config');
+const { createSecurityHeadersMiddleware } = require('./middleware/securityHeaders');
+const { createCorsMiddleware } = require('./middleware/cors');
+const { createRateLimiter } = require('./middleware/rateLimiter');
+const { createRequestContextMiddleware } = require('./middleware/requestContext');
+const { notFoundHandler, createErrorHandler } = require('./middleware/errorHandler');
 const digipinRoutes = require('./routes/digipin.routes');
-const swaggerUi = require('swagger-ui-express');
-const YAML = require('yaml');
-const fs = require('fs');
-const path = require('path');
+const { createDocsRouter } = require('./routes/docs.routes');
+const { getHealth, getReady } = require('./controllers/health.controller');
 
-// const swaggerDocument = YAML.load(path.join(__dirname, '../swagger.yaml'));
-const swaggerDocument = YAML.parse(fs.readFileSync(path.join(__dirname, '../swagger.yaml'), 'utf8'));
+function createApp(configOverrides = {}) {
+  const config = loadConfig(configOverrides);
+  const app = express();
 
-const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
 
-// Middleware
-app.use(cors());
-app.use(express.json());
-app.use(morgan('dev'));
+  const rateLimiter = createRateLimiter({
+    windowMs: config.rateLimitWindowMs,
+    maxRequests: config.rateLimitMaxRequests,
+    maxEntries: config.rateLimitMaxEntries,
+  });
 
-// Swagger Docs Route
-app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+  app.use(createRequestContextMiddleware(config));
+  app.use(createSecurityHeadersMiddleware(config));
+  app.use(createCorsMiddleware(config));
+  app.use(rateLimiter);
+  app.use(express.json({ limit: config.jsonBodyLimit, strict: true }));
 
-// DIGIPIN API Routes
-app.use('/api/digipin', digipinRoutes);
+  // Operational health & readiness probes
+  app.get('/health', getHealth);
+  app.get('/ready', getReady);
 
-// Privacy Policy Page
-app.get('/privacy-policy', (req, res) => {
-  res.sendFile(path.join(__dirname, '../docs/privacy-policy.html'));
-});
+  // DIGIPIN API routes
+  app.use('/api/digipin', digipinRoutes);
 
-// Disclaimer page.html
-app.get('/disclaimer', (req, res) => {
-  res.sendFile(path.join(__dirname, '../docs/disclaimer.html'));
-});
-app.use('/docs', express.static(path.join(__dirname, '../docs')));
+  // Documentation and compliance pages
+  app.use(createDocsRouter(config));
+
+  // Centralized 404 & error handling
+  app.use(notFoundHandler);
+  app.use(createErrorHandler(config));
+
+  app.locals.config = config;
+  app.locals.rateLimiter = rateLimiter;
+
+  return app;
+}
+
+const app = createApp();
+app.createApp = createApp;
 
 module.exports = app;

@@ -8,62 +8,100 @@
  *  - getLatLngFromDigiPin(digiPin): Decodes a DIGIPIN back into its central latitude & longitude
  */
 
-/**
- * Module: DIGIPIN Encoder/Decoder
- * Author: CEPT
- * Date : 28.04.20026
- * Description:
- * Provides utility functions to convert geographic coordinates
- * to a standardized DIGIPIN and vice versa.
- *
- * Functions:
- * 1. getDigiPin(lat, lon)
- *    - Converts latitude and longitude into a continuous
- *      10-character alphanumeric DIGIPIN.
- *    - Output is a single, uninterrupted string (no spaces or separators).
- *    - In adherence to Standard address format .
- *
- * 2. getLatLngFromDigiPin(digiPin)
- *    - Converts a valid 10-character DIGIPIN back to the
- *      corresponding central latitude and longitude.
- *
- * Notes:
- * - DIGIPIN is case-insensitive but is normalized to uppercase.
- * - Input validation is enforced for coordinate bounds and DIGIPIN format.
- */
+const { ValidationError } = require('./errors/AppError');
 
-// Allowed DIGIPIN characters
+const DIGIPIN_GRID = Object.freeze([
+  Object.freeze(["F", "C", "9", "8"]),
+  Object.freeze(["J", "3", "2", "7"]),
+  Object.freeze(["K", "4", "5", "6"]),
+  Object.freeze(["L", "M", "P", "T"]),
+]);
 
-const DIGIPIN_GRID = [
-  ["F", "C", "9", "8"],
-  ["J", "3", "2", "7"],
-  ["K", "4", "5", "6"],
-  ["L", "M", "P", "T"],
-];
-
-const BOUNDS = {
+const BOUNDS = Object.freeze({
   minLat: 2.5,
   maxLat: 38.5,
   minLon: 63.5,
   maxLon: 99.5,
-};
+});
+
+const DIGIPIN_LENGTH = 10;
+const DIGIPIN_PATTERN = /^[23456789CJKLMPFT]{10}$/;
+
+const CHAR_TO_GRID = new Map();
+for (let r = 0; r < DIGIPIN_GRID.length; r++) {
+  for (let c = 0; c < DIGIPIN_GRID[r].length; c++) {
+    CHAR_TO_GRID.set(DIGIPIN_GRID[r][c], { row: r, col: c });
+  }
+}
 
 /**
- * Function Name: getDigiPin
- * Arguments    : Latitude, Longitude (e.g., 13.11179621, 80.20264269)
- * Updated By   : CEPT
- * Updated Date : 2026-05-04
- * Description  : Encodes latitude and longitude into a continuous
- *                10-character alphanumeric DIGIPIN (single string, no separators, allowed characters).
- * Output       : Example → 4T396F42L7
- * Modifications : The DIGIPIN format would remain as 10-character continuous string w/o any punctuations.
+ * Validates and normalizes a DIGIPIN candidate string.
+ * @param {unknown} digiPin
+ * @returns {string} Uppercase 10-character DIGIPIN
+ */
+function normalizeAndValidateDigiPin(digiPin) {
+  if (typeof digiPin !== "string") {
+    throw new ValidationError(
+      "Invalid DIGIPIN. DIGIPIN must be provided as a string.",
+      "INVALID_DIGIPIN_TYPE"
+    );
+  }
+
+  const pin = digiPin.trim().toUpperCase();
+
+  if (pin.length !== DIGIPIN_LENGTH) {
+    throw new ValidationError(
+      "Invalid DIGIPIN. DIGIPIN must be a continuous 10-character string.",
+      "INVALID_DIGIPIN_LENGTH"
+    );
+  }
+
+  if (!DIGIPIN_PATTERN.test(pin)) {
+    throw new ValidationError(
+      "Invalid DIGIPIN. Only approved DIGIPIN characters (2,3,4,5,6,7,8,9,C,J,K,L,M,P,F,T) are permitted. Spaces, hyphens, and special characters are not allowed.",
+      "INVALID_DIGIPIN_CHARACTERS"
+    );
+  }
+
+  return pin;
+}
+
+/**
+ * Checks whether a value is a valid 10-character DIGIPIN.
+ * @param {unknown} digiPin
+ * @returns {boolean}
+ */
+function isValidDigiPin(digiPin) {
+  if (typeof digiPin !== "string") return false;
+  return DIGIPIN_PATTERN.test(digiPin.trim().toUpperCase());
+}
+
+/**
+ * Encodes latitude and longitude into a continuous 10-character alphanumeric DIGIPIN.
+ * @param {number} lat - Latitude in decimal degrees [2.5, 38.5]
+ * @param {number} lon - Longitude in decimal degrees [63.5, 99.5]
+ * @returns {string} 10-character DIGIPIN (e.g., "4T396F42L7")
  */
 function getDigiPin(lat, lon) {
+  if (typeof lat !== "number" || !Number.isFinite(lat)) {
+    throw new ValidationError(
+      "Invalid latitude. Latitude must be a finite number.",
+      "INVALID_LATITUDE"
+    );
+  }
+  if (typeof lon !== "number" || !Number.isFinite(lon)) {
+    throw new ValidationError(
+      "Invalid longitude. Longitude must be a finite number.",
+      "INVALID_LONGITUDE"
+    );
+  }
 
-  if (lat < BOUNDS.minLat || lat > BOUNDS.maxLat)
-    throw new Error("Latitude out of range");
-  if (lon < BOUNDS.minLon || lon > BOUNDS.maxLon)
-    throw new Error("Longitude out of range");
+  if (lat < BOUNDS.minLat || lat > BOUNDS.maxLat) {
+    throw new ValidationError("Latitude out of range", "LATITUDE_OUT_OF_RANGE");
+  }
+  if (lon < BOUNDS.minLon || lon > BOUNDS.maxLon) {
+    throw new ValidationError("Longitude out of range", "LONGITUDE_OUT_OF_RANGE");
+  }
 
   let minLat = BOUNDS.minLat;
   let maxLat = BOUNDS.maxLat;
@@ -72,11 +110,10 @@ function getDigiPin(lat, lon) {
 
   let digiPin = "";
 
-  for (let level = 1; level <= 10; level++) {
+  for (let level = 1; level <= DIGIPIN_LENGTH; level++) {
     const latDiv = (maxLat - minLat) / 4;
     const lonDiv = (maxLon - minLon) / 4;
 
-    // REVERSED row logic (to match original)
     let row = 3 - Math.floor((lat - minLat) / latDiv);
     let col = Math.floor((lon - minLon) / lonDiv);
 
@@ -85,9 +122,6 @@ function getDigiPin(lat, lon) {
 
     digiPin += DIGIPIN_GRID[row][col];
 
-    if (level === 3 || level === 6) digiPin += "";
-
-    // Update bounds (reverse logic for row)
     maxLat = minLat + latDiv * (4 - row);
     minLat = minLat + latDiv * (3 - row);
 
@@ -95,74 +129,29 @@ function getDigiPin(lat, lon) {
     maxLon = minLon + lonDiv;
   }
 
-  const str = String(digiPin).toUpperCase();
   return digiPin;
 }
 
 /**
- * Name         : getLatLngFromDigiPin
- * Arguments    : DIGIPIN (e.g., 4T396F42L7)
- * Updated By   : CEPT
- * Updated Date : 2026-05-04
- * Description  : Decodes a 10-character DIGIPIN (continuous string, no separators)
- *                into its corresponding central latitude and longitude.
- * Output       : { latitude: "xx.xxxxxx", longitude: "yy.yyyyyy" }
- *  * Validation   :
- *  - Must be a string
- *  - Must be exactly 10 characters
- *  - Must contain only approved DIGIPIN characters
- *  - No spaces, hyphens, or special characters permitted
+ * Decodes a 10-character DIGIPIN into its corresponding central latitude and longitude.
+ * @param {string} digiPin
+ * @returns {{ latitude: string, longitude: string }}
  */
 function getLatLngFromDigiPin(digiPin) {
+  const pin = normalizeAndValidateDigiPin(digiPin);
 
-  // Validate input type
-  if (typeof digiPin !== "string") {
-    throw new Error(
-      "Invalid DIGIPIN. DIGIPIN must be provided as a string."
-    );
-  }
-
-  const pin = digiPin.trim().toUpperCase();
-
-  // Length validation
-  if (pin.length !== 10) {
-    throw new Error(
-      "Invalid DIGIPIN. DIGIPIN must be a continuous 10-character string."
-    );
-  }
-
-  // Validate approved DIGIPIN character set
-  if (!/^[23456789CJKLMPFT]{10}$/.test(pin)) {
-    throw new Error(
-      "Invalid DIGIPIN. Only approved DIGIPIN characters (2,3,4,5,6,7,8,9,C,J,K,L,M,P,F,T) are permitted. Spaces, hyphens, and special characters are not allowed."
-    );
-  }
   let minLat = BOUNDS.minLat;
   let maxLat = BOUNDS.maxLat;
   let minLon = BOUNDS.minLon;
   let maxLon = BOUNDS.maxLon;
 
-  for (let i = 0; i < 10; i++) {
-    const char = pin[i];
-    let found = false;
-    let ri = -1,
-      ci = -1;
-
-    // Locate character in DIGIPIN grid
-    for (let r = 0; r < 4; r++) {
-      for (let c = 0; c < 4; c++) {
-        if (DIGIPIN_GRID[r][c] === char) {
-          ri = r;
-          ci = c;
-          found = true;
-          break;
-        }
-      }
-      if (found) break;
+  for (let i = 0; i < DIGIPIN_LENGTH; i++) {
+    const coords = CHAR_TO_GRID.get(pin[i]);
+    if (!coords) {
+      throw new ValidationError("Invalid character in DIGIPIN", "INVALID_DIGIPIN_CHARACTERS");
     }
 
-    if (!found) throw new Error("Invalid character in DIGIPIN");
-
+    const { row: ri, col: ci } = coords;
     const latDiv = (maxLat - minLat) / 4;
     const lonDiv = (maxLon - minLon) / 4;
 
@@ -171,7 +160,6 @@ function getLatLngFromDigiPin(digiPin) {
     const lon1 = minLon + lonDiv * ci;
     const lon2 = minLon + lonDiv * (ci + 1);
 
-    // Update bounding box for next level
     minLat = lat1;
     maxLat = lat2;
     minLon = lon1;
@@ -183,10 +171,15 @@ function getLatLngFromDigiPin(digiPin) {
 
   return {
     latitude: centerLat.toFixed(6),
-    longitude: centerLon.toFixed(6),  
-
+    longitude: centerLon.toFixed(6),
   };
 }
 
-if (typeof module !== "undefined")
-  module.exports = { getDigiPin, getLatLngFromDigiPin };
+module.exports = {
+  getDigiPin,
+  getLatLngFromDigiPin,
+  isValidDigiPin,
+  BOUNDS,
+  DIGIPIN_GRID,
+  DIGIPIN_PATTERN,
+};
